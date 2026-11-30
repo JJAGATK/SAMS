@@ -38,8 +38,3 @@ Develop a web application that analyzes attendance records and highlights studen
 - **Vanilla JavaScript:** Clean, readable, beginner-friendly functions with zero dependencies.
 - **Node.js:** Lightweight built-in server for local hosting and Render deployment.
 
----
-
-   - **Start Command:** `node server.js`
-   - **Plan:** `Free`
-4. Click **Deploy Web Service**.
