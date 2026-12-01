@@ -15,112 +15,104 @@ const initialStudents = [
   ]
 }));
 
-let students = JSON.parse(JSON.stringify(initialStudents));
+let students = structuredClone(initialStudents);
 let currentUser = null;
-const $ = (id) => document.getElementById(id);
 
-const getPercentage = (a, t) => (t > 0 ? (a / t) * 100 : 0).toFixed(1);
-const getRiskStatus = (pct) => {
+const $ = (id) => document.getElementById(id);
+const setText = (map) => Object.entries(map).forEach(([id, val]) => ($(id).textContent = val));
+const showEl = (id, visible, mode = "block") => ($(id).style.display = visible ? mode : "none");
+
+function getStats({ attendedClasses: a, totalClasses: t }) {
+  const pct = (t > 0 ? (a / t) * 100 : 0).toFixed(1);
   const isAtRisk = Number(pct) < 75;
-  return { label: isAtRisk ? "Needs Support" : "Safe", badgeClass: isAtRisk ? "badge-danger" : "badge-safe", isAtRisk };
-};
-const getClassesNeededFor75 = (a, t) => Math.max(0, Math.ceil((0.75 * t - a) / 0.25));
+  return {
+    pct,
+    isAtRisk,
+    missed: t - a,
+    label: isAtRisk ? "Needs Support" : "Safe",
+    badgeClass: isAtRisk ? "badge-danger" : "badge-safe",
+    needed: Math.max(0, Math.ceil((0.75 * t - a) / 0.25))
+  };
+}
+
+const renderHistoryRows = (history = [], boldRecord = false) =>
+  history.map((l) => `<tr><td>${l.period}</td><td>${boldRecord ? l.subject : `<strong>${l.subject}</strong>`}</td><td>${boldRecord ? `<strong>${l.record}</strong>` : l.record}</td></tr>`).join("");
 
 $("formLogin").onsubmit = (e) => {
   e.preventDefault();
-  const idInput = $("loginIdentifier").value.trim();
-  const pwdInput = $("loginPassword").value.trim();
+  const id = $("loginIdentifier").value.trim();
+  const pwd = $("loginPassword").value.trim();
 
-  // If Admin / Teacher username entered
-  if (idInput.toLowerCase() === teacherAccount.username.toLowerCase()) {
-    if (pwdInput === teacherAccount.password) {
-      currentUser = { role: "teacher", displayName: teacherAccount.displayName };
-      renderApp();
-      return;
-    } else {
-      alert("Invalid password for Admin. Default is: admin123");
-      return;
-    }
+  if (id.toLowerCase() === teacherAccount.username) {
+    if (pwd !== teacherAccount.password) return alert("Invalid password for Admin. Default is: admin123");
+    currentUser = { role: "teacher", displayName: teacherAccount.displayName };
+    return renderApp();
   }
 
-  // Otherwise check if Student Roll Number entered
-  const student = students.find((s) => s.rollNo.toUpperCase() === idInput.toUpperCase());
-  if (student) {
-    if (pwdInput === student.password) {
-      currentUser = { role: "student", studentData: student };
-      renderApp();
-      return;
-    } else {
-      alert(`Invalid password for student ${student.rollNo}. Default is: 1234`);
-      return;
-    }
-  }
+  const student = students.find((s) => s.rollNo.toUpperCase() === id.toUpperCase());
+  if (!student) return alert("Account not found. For Teacher/Admin login use 'admin' (password: admin123). For Student login use roll number like 'CS-101' (password: 1234).");
+  if (pwd !== student.password) return alert(`Invalid password for student ${student.rollNo}. Default is: 1234`);
 
-  alert("Account not found. For Teacher/Admin login use 'admin' (password: admin123). For Student login use roll number like 'CS-101' (password: 1234).");
+  currentUser = { role: "student", studentData: student };
+  renderApp();
 };
 
-$("btnLogout").onclick = () => { currentUser = null; renderApp(); };
+$("btnLogout").onclick = () => {
+  currentUser = null;
+  renderApp();
+};
 
 function renderApp() {
-  const isLogged = !!currentUser;
-  $("loginScreen").style.display = isLogged ? "none" : "flex";
-  $("mainAppContent").style.display = isLogged ? "block" : "none";
-  $("navUserBox").style.display = isLogged ? "flex" : "none";
-  if (!isLogged) return;
+  const loggedIn = !!currentUser;
+  showEl("loginScreen", !loggedIn, "flex");
+  showEl("mainAppContent", loggedIn);
+  showEl("navUserBox", loggedIn, "flex");
+  if (!loggedIn) return;
 
   const isTeacher = currentUser.role === "teacher";
   $("navUserName").textContent = isTeacher ? "Teacher: Admin" : `Student: ${currentUser.studentData.name}`;
-  $("teacherDashboardView").style.display = isTeacher ? "block" : "none";
-  $("studentPersonalView").style.display = isTeacher ? "none" : "block";
+  showEl("teacherDashboardView", isTeacher);
+  showEl("studentPersonalView", !isTeacher);
 
-  isTeacher ? refreshTeacherViews() : renderStudentPersonalDashboard(currentUser.studentData);
+  isTeacher ? renderTeacherViews() : renderStudentView(currentUser.studentData);
 }
 
-function renderStudentPersonalDashboard(s) {
-  const pct = getPercentage(s.attendedClasses, s.totalClasses);
-  const risk = getRiskStatus(pct);
+function renderStudentView(s) {
+  const { pct, isAtRisk, missed, label, badgeClass, needed } = getStats(s);
 
-  $("stuGreetingName").textContent = `Welcome, ${s.name}`;
-  $("stuMetaDetails").textContent = `${s.course} • Semester ${s.semester} • Roll No: ${s.rollNo}`;
-  $("stuRiskBadgeContainer").innerHTML = `<span class="badge ${risk.badgeClass}" style="font-size:13px;padding:6px 12px;">${risk.label}</span>`;
-  $("stuTotalHeld").textContent = s.totalClasses;
-  $("stuTotalAttended").textContent = s.attendedClasses;
-  $("stuTotalMissed").textContent = s.totalClasses - s.attendedClasses;
-  $("stuPercentage").textContent = `${pct}%`;
+  setText({
+    stuGreetingName: `Welcome, ${s.name}`,
+    stuMetaDetails: `${s.course} • Semester ${s.semester} • Roll No: ${s.rollNo}`,
+    stuTotalHeld: s.totalClasses,
+    stuTotalAttended: s.attendedClasses,
+    stuTotalMissed: missed,
+    stuPercentage: `${pct}%`
+  });
 
-  $("stuNoticeBanner").className = `student-notice-card ${risk.isAtRisk ? "notice-danger" : "notice-safe"}`;
-  $("stuNoticeBanner").innerHTML = risk.isAtRisk
-    ? `<strong>Academic Support Notice:</strong> Your attendance is currently <strong>${pct}%</strong>, which is below the mandatory 75% college requirement.<br>To get back into the safe zone, you must attend the next <strong>${getClassesNeededFor75(s.attendedClasses, s.totalClasses)} consecutive classes</strong> without being absent. Please meet your faculty advisor for guidance.`
+  $("stuRiskBadgeContainer").innerHTML = `<span class="badge ${badgeClass}" style="font-size:13px;padding:6px 12px;">${label}</span>`;
+  $("stuNoticeBanner").className = `student-notice-card ${isAtRisk ? "notice-danger" : "notice-safe"}`;
+  $("stuNoticeBanner").innerHTML = isAtRisk
+    ? `<strong>Academic Support Notice:</strong> Your attendance is currently <strong>${pct}%</strong>, which is below the mandatory 75% college requirement.<br>To get back into the safe zone, you must attend the next <strong>${needed} consecutive classes</strong> without being absent. Please meet your faculty advisor for guidance.`
     : `<strong>Good Standing:</strong> Your attendance is <strong>${pct}%</strong> and meets the college examination eligibility requirement. Keep it up!`;
 
   $("stuSubjectTableBody").innerHTML = s.history?.length
-    ? s.history.map((l) => `<tr><td>${l.period}</td><td><strong>${l.subject}</strong></td><td>${l.record}</td></tr>`).join("")
+    ? renderHistoryRows(s.history)
     : `<tr><td colspan="3" style="text-align:center;padding:12px;color:#64748b;">No subject history recorded yet.</td></tr>`;
 }
 
-function updateDashboard() {
-  const total = students.length;
-  const atRisk = students.filter((s) => Number(getPercentage(s.attendedClasses, s.totalClasses)) < 75).length;
-  const avg = total ? (students.reduce((sum, s) => sum + Number(getPercentage(s.attendedClasses, s.totalClasses)), 0) / total).toFixed(1) : "0.0";
-  $("totalStudentsCount").textContent = total;
-  $("averageAttendancePercent").textContent = `${avg}%`;
-  $("atRiskStudentsCount").textContent = atRisk;
-}
-
 function renderTable() {
-  const [course, sem, risk] = [$("courseFilter").value, $("semesterFilter").value, $("riskFilter").value];
+  const [course, sem, riskFilter] = ["courseFilter", "semesterFilter", "riskFilter"].map((id) => $(id).value);
   const filtered = students.filter((s) => {
-    const isRisk = Number(getPercentage(s.attendedClasses, s.totalClasses)) < 75;
+    const { isAtRisk } = getStats(s);
     return (course === "ALL" || s.course === course) &&
            (sem === "ALL" || s.semester === sem) &&
-           (risk === "ALL" || (risk === "RISK" ? isRisk : !isRisk));
+           (riskFilter === "ALL" || (riskFilter === "RISK" ? isAtRisk : !isAtRisk));
   });
 
   $("tableRecordCount").textContent = `Showing ${filtered.length} of ${students.length} students`;
   $("attendanceTableBody").innerHTML = filtered.length
     ? filtered.map((s) => {
-        const pct = getPercentage(s.attendedClasses, s.totalClasses);
-        const { label, badgeClass } = getRiskStatus(pct);
+        const { pct, label, badgeClass } = getStats(s);
         return `<tr>
           <td><strong>${s.rollNo}</strong></td><td>${s.name}</td><td>${s.course}</td><td>Semester ${s.semester}</td>
           <td class="text-center">${s.totalClasses}</td><td class="text-center"><strong>${s.attendedClasses}</strong></td>
@@ -131,31 +123,42 @@ function renderTable() {
     : `<tr><td colspan="9" style="text-align:center;padding:16px;color:#64748b;">No matching records found.</td></tr>`;
 }
 
-function updateAlerts() {
-  const atRisk = students.filter((s) => Number(getPercentage(s.attendedClasses, s.totalClasses)) < 75);
+function renderTeacherViews() {
+  const atRisk = students.filter((s) => getStats(s).isAtRisk);
+  const avg = students.length
+    ? (students.reduce((sum, s) => sum + Number(getStats(s).pct), 0) / students.length).toFixed(1)
+    : "0.0";
+
+  setText({
+    totalStudentsCount: students.length,
+    averageAttendancePercent: `${avg}%`,
+    atRiskStudentsCount: atRisk.length
+  });
+
+  renderTable();
+
   $("alertsContainer").innerHTML = atRisk.length
     ? atRisk.map((s) => `
         <div class="alert-card">
           <div><strong>${s.name} (${s.rollNo})</strong> &mdash; ${s.course}, Semester ${s.semester}</div>
-          <div>Attendance: <strong>${getPercentage(s.attendedClasses, s.totalClasses)}%</strong> (Needs Academic Support)</div>
+          <div>Attendance: <strong>${getStats(s).pct}%</strong> (Needs Academic Support)</div>
         </div>`).join("")
     : `<p style="color:#15803d;font-size:13px;">All students meet the 75% attendance requirement.</p>`;
 }
 
-const refreshTeacherViews = () => { updateDashboard(); renderTable(); updateAlerts(); };
-
 window.openStudentHistory = (rollNo) => {
   const s = students.find((item) => item.rollNo === rollNo);
   if (!s) return;
-  const pct = getPercentage(s.attendedClasses, s.totalClasses);
-  $("modalStudentName").textContent = `${s.name} (${s.rollNo})`;
-  $("modalStudentSummary").textContent = `${s.course} • Semester ${s.semester} • Overall Attendance: ${s.attendedClasses}/${s.totalClasses} (${pct}%) • Status: ${getRiskStatus(pct).label}`;
-  $("modalHistoryList").innerHTML = (s.history || []).map((l) => `<tr><td>${l.period}</td><td>${l.subject}</td><td><strong>${l.record}</strong></td></tr>`).join("");
-  $("historyModal").style.display = "flex";
+  const { pct, label } = getStats(s);
+  setText({
+    modalStudentName: `${s.name} (${s.rollNo})`,
+    modalStudentSummary: `${s.course} • Semester ${s.semester} • Overall Attendance: ${s.attendedClasses}/${s.totalClasses} (${pct}%) • Status: ${label}`
+  });
+  $("modalHistoryList").innerHTML = renderHistoryRows(s.history, true);
+  showEl("historyModal", true, "flex");
 };
 
-const closeModal = () => { $("historyModal").style.display = "none"; };
-$("btnCloseModalX").onclick = $("btnCloseModalBtn").onclick = closeModal;
+$("btnCloseModalX").onclick = $("btnCloseModalBtn").onclick = () => showEl("historyModal", false);
 
 $("attendanceEntryForm").onsubmit = (e) => {
   e.preventDefault();
@@ -179,21 +182,21 @@ $("attendanceEntryForm").onsubmit = (e) => {
       history: [{ period: "Current Month", subject: "Core Attendance", record: `Attended ${attended} / ${total}` }]
     });
   }
-  refreshTeacherViews();
+  renderTeacherViews();
   alert(`Attendance saved for ${name} (${roll})`);
   e.target.reset();
 };
 
 $("btnResetData").onclick = () => {
-  students = JSON.parse(JSON.stringify(initialStudents));
-  refreshTeacherViews();
+  students = structuredClone(initialStudents);
+  renderTeacherViews();
   alert("Sample data has been reset.");
 };
 
 $("btnExportCSV").onclick = () => {
   const rows = students.map((s) => {
-    const pct = getPercentage(s.attendedClasses, s.totalClasses);
-    return `"${s.rollNo}","${s.name}","${s.course}",${s.semester},${s.totalClasses},${s.attendedClasses},${pct}%,"${getRiskStatus(pct).label}"`;
+    const { pct, label } = getStats(s);
+    return `"${s.rollNo}","${s.name}","${s.course}",${s.semester},${s.totalClasses},${s.attendedClasses},${pct}%,"${label}"`;
   });
   const csv = ["Roll No,Student Name,Course,Semester,Total Classes,Attended Classes,Attendance %,Status", ...rows].join("\n");
   const a = Object.assign(document.createElement("a"), {
